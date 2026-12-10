@@ -1,0 +1,6 @@
+--------------------------------------------------
+ SVCT backend running
+  local:   http://localhost:4000
+  network: http://10.140.56.68:4000
+  db file: C:\svct-api\db.json
+--------------------------------------------------

@@ -1,0 +1,486 @@
+{
+  "students": [
+    {
+      "id": "stu-412626148039",
+      "registrationNumber": "412626148039",
+      "name": "Praveen S",
+      "department": "Artificial Intelligence & Machine Learning",
+      "year": "1st Year",
+      "category": "day_scholar",
+      "dateOfBirth": "22/11/2008",
+      "email": "412626148039@svct.edu.in",
+      "verified": true,
+      "photoInitials": "PS",
+      "pin": "3847",
+      "photoUrl": "https://lh3.googleusercontent.com/d/1nSIHkYNusEiOkp89vlXi27qE3cIJ4Ems",
+      "payment": {
+        "status": "pending",
+        "note": "₹50 breakfast payment pending"
+      },
+      "phone": "8122699623",
+      "roomNumber": "F-105",
+      "parentName": "Seenu S",
+      "parentPhone": "9677875662",
+      "mentorName": "Tamilselven",
+      "native": "Eyyakunam, Villupuram"
+    },
+    {
+      "id": "stu-412626106032",
+      "registrationNumber": "412626106032",
+      "name": "Suresh M",
+      "department": "Electronics & Communication",
+      "year": "1st Year",
+      "category": "hostel",
+      "dateOfBirth": "21/05/2009",
+      "email": "412626106032@svct.edu.in",
+      "verified": true,
+      "photoInitials": "SM",
+      "pin": "4151",
+      "photoUrl": null,
+      "payment": {
+        "status": "paid",
+        "note": "Hostel mess fees settled"
+      },
+      "phone": "6381194274",
+      "hostelName": "Block G · Hostel",
+      "roomNumber": "G-109",
+      "parentName": "Manikandan S",
+      "parentPhone": "966293574",
+      "mentorName": "J. Subha",
+      "native": "Rajapalayam, Virudhunagar"
+    },
+    {
+      "id": "stu-412626148052",
+      "registrationNumber": "412626148052",
+      "name": "Shree Santh",
+      "department": "Artificial Intelligence & Machine Learning",
+      "year": "1st Year",
+      "category": "hostel",
+      "dateOfBirth": "21/04/2009",
+      "email": "412626148052@svct.edu.in",
+      "verified": true,
+      "photoInitials": "SS",
+      "pin": "1855",
+      "photoUrl": null,
+      "payment": {
+        "status": "paid",
+        "note": "Hostel mess fees settled"
+      },
+      "phone": "8667809906",
+      "hostelName": "Block F · Hostel",
+      "roomNumber": "F-110",
+      "parentName": "Sasi Kumar",
+      "parentPhone": "6383265708",
+      "mentorName": "Anbazhagan",
+      "native": "Gudalur, Nilgiris"
+    },
+    {
+      "id": "stu-412626148055",
+      "registrationNumber": "412626148055",
+      "name": "Sri Hari",
+      "department": "Artificial Intelligence & Machine Learning",
+      "year": "1st Year",
+      "category": "hostel",
+      "dateOfBirth": "06/08/2008",
+      "email": "412626148055@svct.edu.in",
+      "verified": true,
+      "photoInitials": "SH",
+      "pin": "1088",
+      "photoUrl": null,
+      "payment": {
+        "status": "paid",
+        "note": "Hostel mess fees settled"
+      },
+      "phone": "8838843783",
+      "hostelName": "Block G · Hostel",
+      "roomNumber": "G-109",
+      "parentName": "Shanmugam R",
+      "parentPhone": "7598643249",
+      "mentorName": "Karnan",
+      "native": "Chidambaram, Cuddalore"
+    },
+    {
+      "id": "stu-412626106001",
+      "registrationNumber": "412626106001",
+      "name": "Abinav Sudhan",
+      "department": "Electronics & Communication",
+      "year": "1st Year",
+      "category": "hostel",
+      "dateOfBirth": "31/07/2008",
+      "email": "412626106001@svct.edu.in",
+      "verified": true,
+      "photoInitials": "AS",
+      "pin": "5539",
+      "photoUrl": "https://lh3.googleusercontent.com/d/1J3c8ryBeCP-v1A7D3T5d9_J-7Fdp-Bzt",
+      "payment": {
+        "status": "failed",
+        "note": "Last payment of ₹140 was declined"
+      },
+      "phone": "8778493423",
+      "hostelName": "Block F · Hostel",
+      "roomNumber": "F-105",
+      "parentName": "Baskaran R",
+      "parentPhone": "9080193828",
+      "mentorName": "Uma",
+      "native": "Chidambaram, Cuddalore"
+    },
+    {
+      "id": "stu-412626104053",
+      "registrationNumber": "412626104053",
+      "name": "Raghavel",
+      "department": "Computer Science & Engineering",
+      "year": "1st Year",
+      "category": "hostel",
+      "dateOfBirth": "04/06/2009",
+      "email": "412626104053@svct.edu.in",
+      "verified": true,
+      "photoInitials": "R",
+      "pin": "9746",
+      "photoUrl": "https://lh3.googleusercontent.com/d/1tMdPGunJnOd9b4RGpUI1c4L51VmsWp56",
+      "payment": {
+        "status": "paid",
+        "note": "Hostel mess fees settled"
+      },
+      "phone": "9361243064",
+      "hostelName": "Block F · Hostel",
+      "roomNumber": "F-105",
+      "parentName": "Sasi Kumar",
+      "parentPhone": "9786156166",
+      "mentorName": "Tamilselven",
+      "native": "Melavaladi, Trichy"
+    }
+  ],
+  "meals": {
+    "breakfast": {
+      "type": "breakfast",
+      "name": "Breakfast",
+      "start": "07:30",
+      "end": "09:30",
+      "cutoff": "09:00",
+      "price": 45,
+      "walkIn": false,
+      "menu": [
+        {
+          "name": "Idli Sambar",
+          "description": "Steamed rice cakes with lentil sambar",
+          "isVeg": true
+        },
+        {
+          "name": "Masala Dosa",
+          "description": "Crisp dosa with potato masala",
+          "isVeg": true
+        },
+        {
+          "name": "Boiled Eggs",
+          "description": "Two eggs, half boiled",
+          "isVeg": false
+        },
+        {
+          "name": "Filter Coffee",
+          "description": "Fresh brew, 150 ml",
+          "isVeg": true
+        }
+      ],
+      "bookFrom": "08:00",
+      "bookUntil": "08:30"
+    },
+    "lunch": {
+      "type": "lunch",
+      "name": "Lunch",
+      "start": "12:30",
+      "end": "14:30",
+      "cutoff": "14:00",
+      "price": 70,
+      "walkIn": true,
+      "menu": [
+        {
+          "name": "Jeera Rice",
+          "description": "Basmati rice tempered with cumin",
+          "isVeg": true
+        },
+        {
+          "name": "Dal Tadka",
+          "description": "Yellow lentils with garlic tempering",
+          "isVeg": true
+        },
+        {
+          "name": "Paneer Butter Masala",
+          "description": "Cottage cheese in tomato gravy",
+          "isVeg": true
+        },
+        {
+          "name": "Chicken Curry",
+          "description": "Home style chicken gravy",
+          "isVeg": false
+        },
+        {
+          "name": "Curd & Salad",
+          "description": "Fresh curd with kachumber salad",
+          "isVeg": true
+        }
+      ],
+      "bookFrom": "08:00",
+      "bookUntil": "14:00"
+    },
+    "dinner": {
+      "type": "dinner",
+      "name": "Dinner",
+      "start": "19:30",
+      "end": "21:30",
+      "cutoff": "21:00",
+      "price": 75,
+      "walkIn": true,
+      "menu": [
+        {
+          "name": "Chapati (4 pc)",
+          "description": "Soft whole wheat flat bread",
+          "isVeg": true
+        },
+        {
+          "name": "Veg Kurma",
+          "description": "Mixed vegetable coconut kurma",
+          "isVeg": true
+        },
+        {
+          "name": "Egg Curry",
+          "description": "Boiled egg in onion tomato gravy",
+          "isVeg": false
+        },
+        {
+          "name": "Sweet Pongal",
+          "description": "Jaggery rice with cashew",
+          "isVeg": true
+        }
+      ],
+      "bookFrom": "12:00",
+      "bookUntil": "21:00"
+    },
+    "tea": {
+      "type": "tea",
+      "name": "Tea Time",
+      "start": "17:00",
+      "end": "18:00",
+      "cutoff": "18:00",
+      "price": 0,
+      "walkIn": true,
+      "bookFrom": "17:00",
+      "bookUntil": "18:00",
+      "menu": [
+        {
+          "name": "Tea",
+          "description": "Fresh brewed, 150 ml",
+          "isVeg": true
+        },
+        {
+          "name": "Coffee",
+          "description": "Filter coffee, 150 ml",
+          "isVeg": true
+        },
+        {
+          "name": "Samosa",
+          "description": "Two pieces, potato filling",
+          "isVeg": true
+        },
+        {
+          "name": "Biscuits",
+          "description": "Assorted, one pack",
+          "isVeg": true
+        }
+      ]
+    }
+  },
+  "announcements": [
+    {
+      "id": "an-1",
+      "title": "Lunch counter closes at 2:00 PM",
+      "body": "Please collect your token before the cutoff. Walk-in requests are accepted while reserve food lasts.",
+      "severity": "warning",
+      "createdAt": "2026-12-10T02:45:00.000Z"
+    },
+    {
+      "id": "an-2",
+      "title": "Menu change on Thursday",
+      "body": "Paneer Butter Masala will be replaced with Malai Kofta due to supply schedule.",
+      "severity": "info",
+      "createdAt": "2026-12-09T12:10:00.000Z"
+    },
+    {
+      "id": "an-3",
+      "title": "Mess will close at 9:00 PM on Friday",
+      "body": "Scheduled kitchen maintenance on Friday evening. Dinner service ends at 9:00 PM.",
+      "severity": "info",
+      "createdAt": "2026-12-08T04:00:00.000Z"
+    }
+  ],
+  "problems": [
+    {
+      "id": "p-1",
+      "reference": "CMP-2041",
+      "studentReg": "412626148052",
+      "category": "queue_discipline",
+      "description": "Students from the later batches are entering from the side gate and skipping the lunch queue, which delays everyone in Batch B and Batch C.",
+      "location": "Main Mess · Entrance",
+      "status": "in_progress",
+      "submittedAt": "2026-12-08T07:35:00.000Z",
+      "lastUpdate": "2026-12-10T13:44:56.942Z",
+      "updates": [
+        {
+          "status": "submitted",
+          "message": "Complaint received by the portal.",
+          "at": "2026-12-08T07:35:00.000Z"
+        },
+        {
+          "status": "assigned",
+          "message": "Assigned to the Mess Committee for review.",
+          "at": "2026-12-08T11:10:00.000Z"
+        },
+        {
+          "status": "in_progress",
+          "message": "A queue marshal has been posted at the side entrance for the rest of the week.",
+          "at": "2026-12-09T05:35:00.000Z"
+        },
+        {
+          "status": "in_progress",
+          "message": "Escalated by the student for faster review.",
+          "at": "2026-12-10T13:44:56.942Z"
+        }
+      ]
+    },
+    {
+      "id": "p-2",
+      "reference": "CMP-2038",
+      "studentReg": "412626106032",
+      "category": "food_quality",
+      "description": "The dal served on Monday was undercooked and had an odd smell.",
+      "location": "Main Mess · Counter 2",
+      "status": "resolved",
+      "submittedAt": "2026-12-04T07:50:00.000Z",
+      "lastUpdate": "2026-12-06T09:40:00.000Z",
+      "updates": [
+        {
+          "status": "submitted",
+          "message": "Complaint received by the portal.",
+          "at": "2026-12-04T07:50:00.000Z"
+        },
+        {
+          "status": "resolved",
+          "message": "Pressure cooker seal replaced and cooking procedure re-briefed to staff.",
+          "at": "2026-12-06T09:40:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "p-3",
+      "reference": "CMP-2044",
+      "studentReg": "412626148039",
+      "category": "billing",
+      "description": "A day scholar meal was charged twice for the same order on the same day.",
+      "location": "Online payment",
+      "status": "assigned",
+      "submittedAt": "2026-12-10T03:42:00.000Z",
+      "lastUpdate": "2026-12-10T04:30:00.000Z",
+      "updates": [
+        {
+          "status": "submitted",
+          "message": "Complaint received by the portal.",
+          "at": "2026-12-10T03:42:00.000Z"
+        },
+        {
+          "status": "assigned",
+          "message": "Assigned to the Accounts Office for reconciliation.",
+          "at": "2026-12-10T04:30:00.000Z"
+        }
+      ]
+    }
+  ],
+  "marks": [
+    {
+      "id": "m-1",
+      "studentReg": "412626106032",
+      "mealType": "breakfast",
+      "date": "2026-12-10",
+      "at": "2026-12-10T02:40:00.000Z",
+      "by": "Office Staff",
+      "method": "qr"
+    },
+    {
+      "id": "m-2",
+      "studentReg": "412626148055",
+      "mealType": "breakfast",
+      "date": "2026-12-10",
+      "at": "2026-12-10T02:55:00.000Z",
+      "by": "Office Staff",
+      "method": "qr"
+    },
+    {
+      "id": "m-3",
+      "studentReg": "412626104053",
+      "mealType": "breakfast",
+      "date": "2026-12-10",
+      "at": "2026-12-10T03:10:00.000Z",
+      "by": "Office Staff",
+      "method": "pin"
+    },
+    {
+      "id": "m-1796908935130-101",
+      "studentReg": "412626148052",
+      "mealType": "breakfast",
+      "date": "2026-12-10",
+      "at": "2026-12-10T13:22:15.130Z",
+      "by": "Office Staff",
+      "method": "qr"
+    }
+  ],
+  "counters": {
+    "problem": 3,
+    "mark": 4
+  },
+  "updatedAt": "2026-12-10T16:30:58.103Z",
+  "settings": {
+    "saturdayWorking": false
+  },
+  "events": [
+    {
+      "id": "ev-1796920256730-416",
+      "type": "announcement",
+      "title": "Test notice",
+      "body": "Testing the event pipeline.",
+      "at": "2026-12-10T16:30:56.730Z"
+    },
+    {
+      "id": "ev-1796917526941-735",
+      "type": "settings",
+      "title": "Saturday is not a working day",
+      "body": "The mess is closed for day scholars this Saturday.",
+      "at": "2026-12-10T15:45:26.941Z"
+    },
+    {
+      "id": "ev-1796917526934-289",
+      "type": "meals",
+      "title": "Meal timings updated",
+      "body": "Office staff updated the meal schedule. Check your portal for the latest timings.",
+      "at": "2026-12-10T15:45:26.934Z"
+    },
+    {
+      "id": "ev-1796917526893-696",
+      "type": "meals",
+      "title": "Meal timings updated",
+      "body": "Office staff updated the meal schedule. Check your portal for the latest timings.",
+      "at": "2026-12-10T15:45:26.893Z"
+    },
+    {
+      "id": "ev-1796917512183-45",
+      "type": "settings",
+      "title": "Saturday declared a working day",
+      "body": "Day scholars can book breakfast and lunch this Saturday.",
+      "at": "2026-12-10T15:45:12.183Z"
+    }
+  ],
+  "pushTokens": [
+    {
+      "token": "ExponentPushToken[test123]",
+      "registrationNumber": "412626148039",
+      "at": "2026-12-10T15:45:05.045Z"
+    }
+  ]
+}
