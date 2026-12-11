@@ -33,9 +33,34 @@ function randomPin() {
   return String(Math.floor(1000 + Math.random() * 9000));
 }
 
+const FIXED_PINS = {
+  '412626148039': '3847',
+  '412626106032': '4151',
+  '412626148052': '1855',
+  '412626148055': '1088',
+  '412626106001': '5539',
+  '412626104053': '9746',
+};
+
+const DRIVE_FOLDER_ID = '1JyML5ZFxYqMjOJk1ih2WAxJtfZXfxEuH';
+const DRIVE_PHOTOS = {
+  '412626148039': 'https://lh3.googleusercontent.com/d/1nSIHkYNusEiOkp89vlXi27qE3cIJ4Ems',
+  '412626106001': 'https://lh3.googleusercontent.com/d/1J3c8ryBeCP-v1A7D3T5d9_J-7Fdp-Bzt',
+  '412626104053': 'https://lh3.googleusercontent.com/d/1tMdPGunJnOd9b4RGpUI1c4L51VmsWp56',
+};
+
+function fmt12(hhmm) {
+  const [hStr, mStr] = String(hhmm || '').split(':');
+  const h = Number(hStr);
+  if (!Number.isFinite(h)) return String(hhmm || '');
+  const period = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${(mStr || '00').padStart(2, '0')} ${period}`;
+}
+
 function seed() {
   const students = [
-    ['412626148039', 'Praveen S', 'Artificial Intelligence & Machine Learning', '1st Year', 'day_scholar', '22/11/2008', { phone: '8122699623', roomNumber: 'F-105', parentName: 'Seenu S', parentPhone: '9677875662', mentorName: 'Tamilselven', native: 'Eyyakunam, Villupuram', photoUrl: 'https://lh3.googleusercontent.com/d/1nSIHkYNusEiOkp89vlXi27qE3cIJ4Ems', payment: { status: 'pending', note: '₹50 breakfast payment pending' } }],
+    ['412626148039', 'Praveen S', 'Artificial Intelligence & Machine Learning', '1st Year', 'day_scholar', '22/11/2008', { phone: '8122699623', roomNumber: 'F-105', parentName: 'Seenu S', parentPhone: '9677875662', mentorName: 'Tamilselven', native: 'Eyyakunam, Villupuram', payment: { status: 'pending', note: '₹50 breakfast payment pending' } }],
     ['412626106032', 'Suresh M', 'Electronics & Communication', '1st Year', 'hostel', '21/05/2009', { phone: '6381194274', hostelName: 'Block G · Hostel', roomNumber: 'G-109', parentName: 'Manikandan S', parentPhone: '966293574', mentorName: 'J. Subha', native: 'Rajapalayam, Virudhunagar', payment: { status: 'paid', note: 'Hostel mess fees settled' } }],
     ['412626148052', 'Shree Santh', 'Artificial Intelligence & Machine Learning', '1st Year', 'hostel', '21/04/2009', { phone: '8667809906', hostelName: 'Block F · Hostel', roomNumber: 'F-110', parentName: 'Sasi Kumar', parentPhone: '6383265708', mentorName: 'Anbazhagan', native: 'Gudalur, Nilgiris', payment: { status: 'paid', note: 'Hostel mess fees settled' } }],
     ['412626148055', 'Sri Hari', 'Artificial Intelligence & Machine Learning', '1st Year', 'hostel', '06/08/2008', { phone: '8838843783', hostelName: 'Block G · Hostel', roomNumber: 'G-109', parentName: 'Shanmugam R', parentPhone: '7598643249', mentorName: 'Karnan', native: 'Chidambaram, Cuddalore', payment: { status: 'paid', note: 'Hostel mess fees settled' } }],
@@ -52,8 +77,8 @@ function seed() {
     email: `${registrationNumber}@svct.edu.in`,
     verified: true,
     photoInitials: name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase(),
-    pin: randomPin(),
-    photoUrl: null,
+    pin: FIXED_PINS[registrationNumber] || randomPin(),
+    photoUrl: DRIVE_PHOTOS[registrationNumber] || null,
     payment: { status: 'paid', note: 'No dues' },
     ...extra,
   }));
@@ -79,11 +104,7 @@ function seed() {
     { id: 'an-3', title: 'Mess will close at 9:00 PM on Friday', body: 'Scheduled kitchen maintenance on Friday evening. Dinner service ends at 9:00 PM.', severity: 'info', createdAt: iso(9, 30, -2) },
   ];
 
-  const problems = [
-    { id: 'p-1', reference: 'CMP-2041', studentReg: '412626148052', category: 'queue_discipline', description: 'Students from the later batches are entering from the side gate and skipping the lunch queue, which delays everyone in Batch B and Batch C.', location: 'Main Mess · Entrance', status: 'in_progress', submittedAt: iso(13, 5, -2), lastUpdate: iso(11, 5, -1), updates: [{ status: 'submitted', message: 'Complaint received by the portal.', at: iso(13, 5, -2) }, { status: 'assigned', message: 'Assigned to the Mess Committee for review.', at: iso(16, 40, -2) }, { status: 'in_progress', message: 'A queue marshal has been posted at the side entrance for the rest of the week.', at: iso(11, 5, -1) }] },
-    { id: 'p-2', reference: 'CMP-2038', studentReg: '412626106032', category: 'food_quality', description: 'The dal served on Monday was undercooked and had an odd smell.', location: 'Main Mess · Counter 2', status: 'resolved', submittedAt: iso(13, 20, -6), lastUpdate: iso(15, 10, -4), updates: [{ status: 'submitted', message: 'Complaint received by the portal.', at: iso(13, 20, -6) }, { status: 'resolved', message: 'Pressure cooker seal replaced and cooking procedure re-briefed to staff.', at: iso(15, 10, -4) }] },
-    { id: 'p-3', reference: 'CMP-2044', studentReg: '412626148039', category: 'billing', description: 'A day scholar meal was charged twice for the same order on the same day.', location: 'Online payment', status: 'assigned', submittedAt: iso(9, 12), lastUpdate: iso(10, 0), updates: [{ status: 'submitted', message: 'Complaint received by the portal.', at: iso(9, 12) }, { status: 'assigned', message: 'Assigned to the Accounts Office for reconciliation.', at: iso(10, 0) }] },
-  ];
+  const problems = [];
 
   const marks = [
     { id: 'm-1', studentReg: '412626106032', mealType: 'breakfast', date: todayISO(), at: iso(8, 10), by: 'Office Staff', method: 'qr' },
@@ -100,7 +121,9 @@ function seed() {
     settings: { saturdayWorking: false },
     events: [],
     pushTokens: [],
-    counters: { problem: 3, mark: 3 },
+    counters: { problem: 0, mark: 3 },
+    fakeProblemsCleared: true,
+    pinsStabilized: true,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -155,6 +178,30 @@ function migrate(db) {
   }
   if (!Array.isArray(db.events)) { db.events = []; changed = true; }
   if (!Array.isArray(db.pushTokens)) { db.pushTokens = []; changed = true; }
+  if (Array.isArray(db.students)) {
+    for (const s of db.students) {
+      if (!s.photoUrl && DRIVE_PHOTOS[s.registrationNumber]) {
+        s.photoUrl = DRIVE_PHOTOS[s.registrationNumber];
+        changed = true;
+      }
+      if (!db.pinsStabilized && FIXED_PINS[s.registrationNumber] && s.pin !== FIXED_PINS[s.registrationNumber]) {
+        s.pin = FIXED_PINS[s.registrationNumber];
+        changed = true;
+      }
+    }
+    if (!db.pinsStabilized) {
+      db.pinsStabilized = true;
+      changed = true;
+    }
+  }
+  if (!db.fakeProblemsCleared && Array.isArray(db.problems)) {
+    const fakeIds = new Set(['p-1', 'p-2', 'p-3']);
+    const before = db.problems.length;
+    db.problems = db.problems.filter((p) => !fakeIds.has(p.id));
+    if (db.problems.length !== before) changed = true;
+    db.fakeProblemsCleared = true;
+    changed = true;
+  }
 
   return changed;
 }
@@ -255,6 +302,13 @@ function withStudentName(problem) {
     ...problem,
     studentName: s ? s.name : 'Unknown student',
     studentPhoto: s ? s.photoUrl : null,
+    studentInitials: s ? s.photoInitials : '?',
+    studentDepartment: s ? s.department : null,
+    studentYear: s ? s.year : null,
+    studentCategory: s ? s.category : null,
+    studentPhone: s ? s.phone : null,
+    studentRoom: s ? s.roomNumber : null,
+    studentHostel: s ? s.hostelName : null,
     ageHours: Math.round(ageMs / 36e5),
     forwardedToPrincipal: problem.status !== 'resolved' && ageMs > 24 * 36e5,
   };
@@ -353,9 +407,10 @@ app.post('/api/auth/pin', (req, res) => {
 
 /* ------------------------------------------------------------ students */
 
-app.get('/api/students', (_req, res) => {
+app.get('/api/students', h(async (_req, res) => {
+  await maybeSyncDrivePhotos();
   res.json({ ok: true, students: db.students.map(publicStudent) });
-});
+}));
 
 app.get('/api/students/:reg', (req, res) => {
   const s = findStudent(req.params.reg);
@@ -385,10 +440,23 @@ app.post('/api/students/:reg/pin/regenerate', h(async (req, res) => {
 
 app.post('/api/verify/pin', (req, res) => {
   const { registrationNumber, pin } = req.body || {};
-  const s = findStudent(registrationNumber);
-  if (!s) return res.status(404).json({ ok: false, error: 'Student not found.' });
-  if (String(pin).trim() !== s.pin) {
-    return res.status(401).json({ ok: false, error: 'Incorrect PIN for this student.' });
+  const cleanPin = String(pin || '').trim();
+  if (!/^\d{4}$/.test(cleanPin)) {
+    return res.status(400).json({ ok: false, error: 'Enter a valid 4-digit PIN.' });
+  }
+  const reg = String(registrationNumber || '').trim();
+  let s = null;
+  if (reg) {
+    s = findStudent(reg);
+    if (!s) return res.status(404).json({ ok: false, error: 'Student not found.' });
+    if (cleanPin !== s.pin) {
+      return res.status(401).json({ ok: false, error: 'Incorrect PIN for this student.' });
+    }
+  } else {
+    s = db.students.find((x) => x.pin === cleanPin) || null;
+    if (!s) {
+      return res.status(401).json({ ok: false, error: 'No student found for this 4-digit PIN.' });
+    }
   }
   res.json({ ok: true, student: publicStudent(s) });
 });
@@ -401,6 +469,7 @@ app.get('/api/meals', (_req, res) => {
 
 app.put('/api/meals', h(async (req, res) => {
   const incoming = req.body || {};
+  const updatedKeys = [];
   for (const key of Object.keys(db.meals)) {
     if (incoming[key] && typeof incoming[key] === 'object') {
       const m = db.meals[key];
@@ -414,20 +483,48 @@ app.put('/api/meals', h(async (req, res) => {
       if (typeof u.walkIn === 'boolean') m.walkIn = u.walkIn;
       if (Array.isArray(u.menu)) m.menu = u.menu;
       if (typeof u.name === 'string') m.name = u.name;
+      updatedKeys.push(key);
     }
   }
   await saveDb();
-  await logEvent('meals', 'Meal timings updated', 'Office staff updated the meal schedule. Check your portal for the latest timings.');
+  const keysForSummary = updatedKeys.length ? updatedKeys : Object.keys(db.meals);
+  const summary = keysForSummary
+    .map((k) => {
+      const m = db.meals[k];
+      return `${m.name}: ${fmt12(m.start)}–${fmt12(m.end)} (cutoff ${fmt12(m.cutoff)}, book ${fmt12(m.bookFrom)}–${fmt12(m.bookUntil)}${m.price ? `, ₹${m.price}` : ', Free'})`;
+    })
+    .join(' · ');
+  const title =
+    keysForSummary.length === 1
+      ? `${db.meals[keysForSummary[0]].name} timings updated`
+      : 'Meal timings updated';
+  await logEvent('meals', title, summary);
   res.json({ ok: true, meals: db.meals });
 }));
 
 app.put('/api/menu', h(async (req, res) => {
   const incoming = req.body || {};
+  const updatedKeys = [];
   for (const key of Object.keys(db.meals)) {
-    if (Array.isArray(incoming[key])) db.meals[key].menu = incoming[key];
+    if (Array.isArray(incoming[key])) {
+      db.meals[key].menu = incoming[key];
+      updatedKeys.push(key);
+    }
   }
   await saveDb();
-  await logEvent('menu', 'Menu updated', 'The mess menu has been changed. Open the portal to see today’s items.');
+  const keysForSummary = updatedKeys.length ? updatedKeys : Object.keys(db.meals);
+  const summary = keysForSummary
+    .map((k) => {
+      const m = db.meals[k];
+      const items = (m.menu || []).map((i) => i.name).filter(Boolean).join(', ');
+      return `${m.name}: ${items || 'No items'}`;
+    })
+    .join(' · ');
+  const title =
+    keysForSummary.length === 1
+      ? `Today’s ${db.meals[keysForSummary[0]].name.toLowerCase()} menu updated`
+      : 'Today’s mess menu updated';
+  await logEvent('menu', title, summary);
   res.json({ ok: true, meals: db.meals });
 }));
 
@@ -456,14 +553,16 @@ app.put('/api/settings', h(async (req, res) => {
 app.post('/api/push-tokens', h(async (req, res) => {
   const { token, registrationNumber } = req.body || {};
   if (!token || typeof token !== 'string') return res.status(400).json({ ok: false, error: 'Push token is required.' });
-  const existing = db.pushTokens.find((t) => (typeof t === 'string' ? t : t.token) === token);
-  if (!existing) {
-    db.pushTokens.push({ token, registrationNumber: registrationNumber || null, at: new Date().toISOString() });
-    await saveDb();
-  } else if (registrationNumber && typeof existing === 'object') {
-    existing.registrationNumber = registrationNumber;
-    await saveDb();
-  }
+  const reg = registrationNumber ? String(registrationNumber).trim() : null;
+  db.pushTokens = db.pushTokens.filter((t) => {
+    const tStr = typeof t === 'string' ? t : t.token;
+    const tReg = typeof t === 'object' && t ? t.registrationNumber : null;
+    if (tStr === token) return false;
+    if (reg && tReg === reg) return false;
+    return true;
+  });
+  db.pushTokens.push({ token, registrationNumber: reg, at: new Date().toISOString() });
+  await saveDb();
   res.json({ ok: true, count: db.pushTokens.length });
 }));
 
@@ -477,12 +576,7 @@ app.get('/api/events', (req, res) => {
 
 /* ------------------------------------------------------- photo sync */
 
-const DRIVE_FOLDER_ID = '1JyML5ZFxYqMjOJk1ih2WAxJtfZXfxEuH';
-const DRIVE_PHOTOS = {
-  '412626148039': 'https://lh3.googleusercontent.com/d/1nSIHkYNusEiOkp89vlXi27qE3cIJ4Ems',
-  '412626106001': 'https://lh3.googleusercontent.com/d/1J3c8ryBeCP-v1A7D3T5d9_J-7Fdp-Bzt',
-  '412626104053': 'https://lh3.googleusercontent.com/d/1tMdPGunJnOd9b4RGpUI1c4L51VmsWp56',
-};
+let lastDriveSyncAt = 0;
 
 async function scrapeDrivePhotos() {
   const html = await fetch(`https://drive.google.com/drive/folders/${DRIVE_FOLDER_ID}?usp=sharing`, {
@@ -490,8 +584,9 @@ async function scrapeDrivePhotos() {
   }).then((r) => r.text());
   const out = {};
   const patterns = [
-    /data-id="([A-Za-z0-9_-]{20,})"[^>]*data-tooltip="(\d{10,14})\.(jpe?g|png)/g,
-    /aria-label="(\d{10,14})\.(jpe?g|png)[^"]*"[\s\S]{0,600}?data-id="([A-Za-z0-9_-]{20,})"/g,
+    /data-id="([A-Za-z0-9_-]{20,})"[^>]*data-tooltip="(\d{10,14})\.(jpe?g|png|webp)/gi,
+    /aria-label="(\d{10,14})\.(jpe?g|png|webp)[^"]*"[\s\S]{0,600}?data-id="([A-Za-z0-9_-]{20,})"/gi,
+    /aria-label="(\d{10,14})\.(jpe?g|png|webp)[^"]*"[\s\S]{0,300}?ssk='[^']*?:([A-Za-z0-9_-]{20,})-/gi,
   ];
   patterns.forEach((re, i) => {
     let m;
@@ -504,7 +599,10 @@ async function scrapeDrivePhotos() {
   return out;
 }
 
-app.post('/api/photos/sync', h(async (_req, res) => {
+async function syncDrivePhotos(force = false) {
+  const now = Date.now();
+  if (!force && now - lastDriveSyncAt < 5 * 60 * 1000) return { scraped: false, updated: [] };
+  lastDriveSyncAt = now;
   let found = {};
   let scraped = false;
   try {
@@ -521,6 +619,17 @@ app.post('/api/photos/sync', h(async (_req, res) => {
     }
   }
   if (updated.length) await saveDb();
+  return { scraped, updated };
+}
+
+async function maybeSyncDrivePhotos() {
+  try {
+    await syncDrivePhotos(false);
+  } catch { /* non-fatal */ }
+}
+
+app.post('/api/photos/sync', h(async (_req, res) => {
+  const { scraped, updated } = await syncDrivePhotos(true);
   res.json({ ok: true, scraped, updated, students: db.students.map((s) => ({ reg: s.registrationNumber, photoUrl: s.photoUrl })) });
 }));
 
