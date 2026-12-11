@@ -130,7 +130,8 @@ function seed() {
     attendanceBytes: {},
     attendanceToday: { date: todayISO(), timestamps: {} },
     leavePasses: [],
-    counters: { problem: 0, mark: 3, leave: 0 },
+    nightOrders: [],
+    counters: { problem: 0, mark: 3, leave: 0, nightOrder: 0 },
     fakeProblemsCleared: true,
     pinsStabilized: true,
     updatedAt: new Date().toISOString(),
@@ -223,8 +224,12 @@ function migrate(db) {
     db.leavePasses = [];
     changed = true;
   }
-  if (!db.counters || typeof db.counters.leave !== 'number') {
-    db.counters = { problem: 0, mark: 0, ...(db.counters || {}), leave: 0 };
+  if (!Array.isArray(db.nightOrders)) {
+    db.nightOrders = [];
+    changed = true;
+  }
+  if (!db.counters || typeof db.counters.leave !== 'number' || typeof db.counters.nightOrder !== 'number') {
+    db.counters = { problem: 0, mark: 0, leave: 0, nightOrder: 0, ...(db.counters || {}) };
     changed = true;
   }
 
@@ -1105,8 +1110,8 @@ app.get('/api/marks', (req, res) => {
 
 app.get('/api/stats', h(async (req, res) => {
   await sweepProblemLifecycle();
-  const date = req.query.date || todayISO();
-  const todays = db.marks.filter((m) => m.date === date);
+  const date = req.query.date ? String(req.query.date) : todayIST();
+  const todays = db.marks.filter((m) => m.date === date || m.date === todayISO());
   const byMeal = {};
   for (const m of todays) byMeal[m.mealType] = (byMeal[m.mealType] || 0) + 1;
   const hostler = todays.filter((m) => {
@@ -1114,6 +1119,8 @@ app.get('/api/stats', h(async (req, res) => {
     return s && s.category === 'hostel';
   }).length;
   const uniqueRegs = new Set(todays.map((m) => m.studentReg));
+
+  const nightSummary = summarizeNightOrders(date);
   res.json({
     ok: true,
     date,
@@ -1125,7 +1132,230 @@ app.get('/api/stats', h(async (req, res) => {
     students: db.students.length,
     totalProblems: db.problems.length,
     openProblems: db.problems.filter((p) => p.status !== 'resolved').length,
+    nightOrderCount: nightSummary.totalOrders,
+    nightOrderStudentsCount: nightSummary.distinctStudents,
+    nightOrderRevenue: nightSummary.totalRevenue,
+    nightOrderDishTotals: nightSummary.byDish,
   });
+}));
+
+/* ------------------------------------------- night food ordering */
+
+const NIGHT_MENU = [
+  {
+    id: 'nf-parota',
+    name: 'Parota (2 pcs)',
+    description: 'Flaky South Indian layered parota served hot with salna gravy',
+    price: 50,
+    isVeg: true,
+    imageUrl: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0b/Parotta.jpg/960px-Parotta.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail',
+  },
+  {
+    id: 'nf-biriyani',
+    name: 'Chicken Biriyani',
+    description: 'Spiced basmati biriyani served with onion raita & salna',
+    price: 120,
+    isVeg: false,
+    imageUrl: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7c/Hyderabadi_Chicken_Biryani.jpg/960px-Hyderabadi_Chicken_Biryani.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail',
+  },
+  {
+    id: 'nf-chapati',
+    name: 'Chapati (3 pcs)',
+    description: 'Soft whole-wheat chapatis with mixed vegetable kurma',
+    price: 45,
+    isVeg: true,
+    imageUrl: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5b/Chapati.jpg/960px-Chapati.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail',
+  },
+  {
+    id: 'nf-dosa',
+    name: 'Masala Dosa',
+    description: 'Crisp golden roast dosa with potato masala, chutney & sambar',
+    price: 55,
+    isVeg: true,
+    imageUrl: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f4/Masala_Dosa.jpg/960px-Masala_Dosa.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail',
+  },
+  {
+    id: 'nf-chicken-rice',
+    name: 'Chicken Fried Rice',
+    description: 'Wok-tossed chicken rice with egg, pepper & chili sauce',
+    price: 110,
+    isVeg: false,
+    imageUrl: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/3/34/Chicken_Fried_Rice.JPG/960px-Chicken_Fried_Rice.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail',
+  },
+];
+
+function nowIST() {
+  return new Date(Date.now() + 5.5 * 3600 * 1000);
+}
+
+function todayIST() {
+  return nowIST().toISOString().slice(0, 10);
+}
+
+function nightOrderAvailability() {
+  const ist = nowIST();
+  const day = ist.getUTCDay(); // 0=Sun, 6=Sat
+  const minutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  const saturdayWorking = db.settings?.saturdayWorking === true;
+
+  if (day === 0 || (day === 6 && !saturdayWorking)) {
+    return {
+      open: true,
+      mode: 'weekend_full_day',
+      opensAt: '00:00',
+      saturdayWorking,
+      reason:
+        day === 0
+          ? 'Sunday full-day night food ordering is open.'
+          : 'Saturday holiday — full-day night food ordering is open.',
+    };
+  }
+  if (minutes >= 15 * 60 + 15) {
+    return {
+      open: true,
+      mode: 'evening_window',
+      opensAt: '15:15',
+      saturdayWorking,
+      reason: 'Open now (opens daily at 3:15 PM).',
+    };
+  }
+  return {
+    open: false,
+    mode: 'before_open',
+    opensAt: '15:15',
+    saturdayWorking,
+    reason: saturdayWorking
+      ? 'Saturday is declared a working day — opens automatically at 3:15 PM.'
+      : 'Ordering opens automatically at 3:15 PM today.',
+  };
+}
+
+function summarizeNightOrders(dateStr = todayIST()) {
+  const todays = (db.nightOrders || []).filter((o) => o.date === dateStr);
+  const byDish = {};
+  let totalQuantity = 0;
+  let totalRevenue = 0;
+  const studentSet = new Set();
+  for (const o of todays) {
+    studentSet.add(o.studentReg);
+    totalQuantity += Number(o.totalQuantity || 0);
+    totalRevenue += Number(o.totalAmount || 0);
+    for (const item of o.items || []) {
+      byDish[item.name] = (byDish[item.name] || 0) + Number(item.quantity || 0);
+    }
+  }
+  return {
+    date: dateStr,
+    totalOrders: todays.length,
+    distinctStudents: studentSet.size,
+    orderedStudentRegs: [...studentSet],
+    totalQuantity,
+    totalRevenue,
+    byDish,
+  };
+}
+
+function enrichNightOrder(order) {
+  const s = findStudent(order.studentReg);
+  return {
+    ...order,
+    studentName: s ? s.name : order.studentReg,
+    studentPhoto: s ? s.photoUrl : null,
+    photoInitials: s ? s.photoInitials : '?',
+    hostelName: s ? s.hostelName : null,
+    roomNumber: s ? s.roomNumber : null,
+    phone: s ? s.phone : null,
+    department: s ? s.department : null,
+    year: s ? s.year : null,
+  };
+}
+
+app.get('/api/night-menu', (_req, res) => {
+  res.json({
+    ok: true,
+    date: todayIST(),
+    schedule: nightOrderAvailability(),
+    saturdayWorking: Boolean(db.settings?.saturdayWorking),
+    items: NIGHT_MENU,
+  });
+});
+
+app.get('/api/night-orders', (req, res) => {
+  const dateStr = req.query.date ? String(req.query.date) : todayIST();
+  const reg = req.query.reg ? String(req.query.reg).trim() : null;
+  let list = (db.nightOrders || [])
+    .filter((o) => o.date === dateStr)
+    .map(enrichNightOrder)
+    .sort((a, b) => new Date(b.orderedAt) - new Date(a.orderedAt));
+  if (reg) list = list.filter((o) => o.studentReg === reg);
+  res.json({
+    ok: true,
+    date: dateStr,
+    summary: summarizeNightOrders(dateStr),
+    orders: list,
+  });
+});
+
+app.post('/api/night-orders', h(async (req, res) => {
+  const { registrationNumber, items, note } = req.body || {};
+  const s = findStudent(registrationNumber);
+  if (!s) return res.status(404).json({ ok: false, error: 'Student not found.' });
+  if (s.category !== 'hostel') {
+    return res.status(403).json({
+      ok: false,
+      error: 'Night food ordering is available for hostel students only.',
+    });
+  }
+  const avail = nightOrderAvailability();
+  if (!avail.open) {
+    return res.status(400).json({ ok: false, error: avail.reason });
+  }
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ ok: false, error: 'Select at least one food item to order.' });
+  }
+
+  const lineItems = [];
+  let totalQuantity = 0;
+  let totalAmount = 0;
+  for (const entry of items) {
+    const qty = Math.floor(Number(entry?.quantity || 0));
+    const dish = NIGHT_MENU.find((m) => m.id === entry?.id);
+    if (!dish || qty <= 0 || qty > 10) continue;
+    const lineTotal = dish.price * qty;
+    lineItems.push({
+      id: dish.id,
+      name: dish.name,
+      quantity: qty,
+      unitPrice: dish.price,
+      lineTotal,
+      imageUrl: dish.imageUrl,
+    });
+    totalQuantity += qty;
+    totalAmount += lineTotal;
+  }
+
+  if (lineItems.length === 0 || totalQuantity === 0) {
+    return res.status(400).json({ ok: false, error: 'Select valid quantities (1–10 per dish).' });
+  }
+
+  db.counters.nightOrder = (db.counters.nightOrder || 0) + 1;
+  const order = {
+    id: `no-${Date.now()}`,
+    receiptNumber: `NF-${1000 + db.counters.nightOrder}`,
+    studentReg: s.registrationNumber,
+    date: todayIST(),
+    items: lineItems,
+    totalQuantity,
+    totalAmount,
+    note: String(note || '').trim().slice(0, 160),
+    markedFoodOrdered: true,
+    status: 'confirmed',
+    orderedAt: new Date().toISOString(),
+  };
+
+  db.nightOrders.unshift(order);
+  await saveDb();
+  res.json({ ok: true, order: enrichNightOrder(order) });
 }));
 
 /* ------------------------------------------- hostel attendance & leave */
