@@ -467,8 +467,15 @@ function findStudent(reg) {
 
 /* ------------------------------------------------------ events & push */
 
-async function logEvent(type, title, body) {
-  const ev = { id: `ev-${Date.now()}-${Math.floor(Math.random() * 999)}`, type, title, body, at: new Date().toISOString() };
+async function logEvent(type, title, body, targetCategories = null) {
+  const ev = {
+    id: `ev-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+    type,
+    title,
+    body,
+    targetCategories: Array.isArray(targetCategories) ? targetCategories : null,
+    at: new Date().toISOString(),
+  };
   db.events.unshift(ev);
   if (db.events.length > 300) db.events.length = 300;
   await saveDb();
@@ -477,7 +484,19 @@ async function logEvent(type, title, body) {
 }
 
 async function fanOutPush(ev) {
-  const tokens = [...new Set(db.pushTokens.map((t) => (typeof t === 'string' ? t : t.token)).filter(Boolean))];
+  const allowed = Array.isArray(ev.targetCategories) ? ev.targetCategories : null;
+  const tokens = [
+    ...new Set(
+      db.pushTokens
+        .filter((t) => {
+          if (!allowed) return true;
+          if (!t || typeof t !== 'object' || !t.category) return true;
+          return allowed.includes(t.category);
+        })
+        .map((t) => (typeof t === 'string' ? t : t.token))
+        .filter(Boolean),
+    ),
+  ];
   if (!tokens.length) return;
   const messages = tokens.map((to) => ({
     to,
@@ -645,7 +664,9 @@ app.put('/api/meals', h(async (req, res) => {
     keysForSummary.length === 1
       ? `${db.meals[keysForSummary[0]].name} timings updated`
       : 'Meal timings updated';
-  await logEvent('meals', title, summary);
+  const hostelOnly =
+    keysForSummary.length > 0 && keysForSummary.every((k) => k === 'tea' || k === 'dinner');
+  await logEvent('meals', title, summary, hostelOnly ? ['hostel'] : null);
   res.json({ ok: true, meals: db.meals });
 }));
 
@@ -671,7 +692,9 @@ app.put('/api/menu', h(async (req, res) => {
     keysForSummary.length === 1
       ? `Today’s ${db.meals[keysForSummary[0]].name.toLowerCase()} menu updated`
       : 'Today’s mess menu updated';
-  await logEvent('menu', title, summary);
+  const hostelOnly =
+    keysForSummary.length > 0 && keysForSummary.every((k) => k === 'tea' || k === 'dinner');
+  await logEvent('menu', title, summary, hostelOnly ? ['hostel'] : null);
   res.json({ ok: true, meals: db.meals });
 }));
 
@@ -698,9 +721,11 @@ app.put('/api/settings', h(async (req, res) => {
 /* ------------------------------------------------------ push tokens */
 
 app.post('/api/push-tokens', h(async (req, res) => {
-  const { token, registrationNumber } = req.body || {};
+  const { token, registrationNumber, category } = req.body || {};
   if (!token || typeof token !== 'string') return res.status(400).json({ ok: false, error: 'Push token is required.' });
   const reg = registrationNumber ? String(registrationNumber).trim() : null;
+  const student = reg ? findStudent(reg) : null;
+  const resolvedCategory = category || (student ? student.category : null);
   db.pushTokens = db.pushTokens.filter((t) => {
     const tStr = typeof t === 'string' ? t : t.token;
     const tReg = typeof t === 'object' && t ? t.registrationNumber : null;
@@ -708,7 +733,7 @@ app.post('/api/push-tokens', h(async (req, res) => {
     if (reg && tReg === reg) return false;
     return true;
   });
-  db.pushTokens.push({ token, registrationNumber: reg, at: new Date().toISOString() });
+  db.pushTokens.push({ token, registrationNumber: reg, category: resolvedCategory, at: new Date().toISOString() });
   await saveDb();
   res.json({ ok: true, count: db.pushTokens.length });
 }));
@@ -717,7 +742,12 @@ app.post('/api/push-tokens', h(async (req, res) => {
 
 app.get('/api/events', (req, res) => {
   const since = req.query.since ? new Date(String(req.query.since)).getTime() : 0;
-  const list = db.events.filter((e) => new Date(e.at).getTime() > since);
+  const category = req.query.category ? String(req.query.category) : null;
+  const list = db.events.filter((e) => {
+    if (new Date(e.at).getTime() <= since) return false;
+    if (category && Array.isArray(e.targetCategories) && !e.targetCategories.includes(category)) return false;
+    return true;
+  });
   res.json({ ok: true, events: list, now: new Date().toISOString() });
 });
 
