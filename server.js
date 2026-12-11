@@ -11,12 +11,18 @@ const os = require('os');
 
 const PORT = process.env.PORT || 4000;
 const DB_FILE = path.join(__dirname, 'db.json');
+const MEDIA_DIR = path.join(__dirname, 'uploads');
 const app = express();
 
 const KV_URL = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_URL || '';
 const KV_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_TOKEN || '';
 const REMOTE = Boolean(KV_URL && KV_TOKEN);
 const DB_KEY = 'svct-db';
+const HOURS_24_MS = 24 * 60 * 60 * 1000;
+const HOURS_48_MS = 48 * 60 * 60 * 1000;
+const MEDIA_TTL_SEC = 48 * 60 * 60;
+const MEDIA_CHUNK_BYTES = 256 * 1024;
+const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
 
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
@@ -244,6 +250,86 @@ async function kvSet(key, value) {
   if (!r.ok || j.error) throw new Error(j.error || `KV SET failed (${r.status})`);
 }
 
+async function kvSetEx(key, value, ttlSec) {
+  const r = await fetch(`${KV_URL}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${KV_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(['SET', key, value, 'EX', ttlSec]),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || `KV SETEX failed (${r.status})`);
+}
+
+async function kvDel(key) {
+  const r = await fetch(`${KV_URL}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${KV_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(['DEL', key]),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || `KV DEL failed (${r.status})`);
+}
+
+async function saveMediaBlob({ id, kind, name, mimeType, buffer }) {
+  const createdAt = new Date().toISOString();
+  const meta = { id, kind, name, mimeType, sizeBytes: buffer.length, createdAt };
+  if (REMOTE) {
+    const chunkCount = Math.max(1, Math.ceil(buffer.length / MEDIA_CHUNK_BYTES));
+    for (let i = 0; i < chunkCount; i += 1) {
+      const slice = buffer.subarray(i * MEDIA_CHUNK_BYTES, (i + 1) * MEDIA_CHUNK_BYTES);
+      await kvSetEx(`svct-media:${id}:c${i}`, slice.toString('base64'), MEDIA_TTL_SEC);
+    }
+    await kvSetEx(`svct-media:${id}:meta`, JSON.stringify({ ...meta, chunks: chunkCount }), MEDIA_TTL_SEC);
+    return meta;
+  }
+  if (!fs.existsSync(MEDIA_DIR)) fs.mkdirSync(MEDIA_DIR, { recursive: true });
+  fs.writeFileSync(path.join(MEDIA_DIR, `${id}.bin`), buffer);
+  fs.writeFileSync(path.join(MEDIA_DIR, `${id}.json`), JSON.stringify(meta));
+  return meta;
+}
+
+async function loadMediaBlob(id) {
+  if (REMOTE) {
+    const rawMeta = await kvGet(`svct-media:${id}:meta`);
+    if (!rawMeta) return null;
+    const meta = JSON.parse(rawMeta);
+    const parts = [];
+    const chunkCount = Number(meta.chunks || 0);
+    for (let i = 0; i < chunkCount; i += 1) {
+      const rawChunk = await kvGet(`svct-media:${id}:c${i}`);
+      if (rawChunk == null) return null;
+      parts.push(Buffer.from(rawChunk, 'base64'));
+    }
+    return { meta, buffer: Buffer.concat(parts) };
+  }
+  const metaPath = path.join(MEDIA_DIR, `${id}.json`);
+  const binPath = path.join(MEDIA_DIR, `${id}.bin`);
+  if (!fs.existsSync(metaPath) || !fs.existsSync(binPath)) return null;
+  const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+  const buffer = fs.readFileSync(binPath);
+  return { meta, buffer };
+}
+
+async function deleteMediaBlob(id) {
+  try {
+    if (REMOTE) {
+      const rawMeta = await kvGet(`svct-media:${id}:meta`).catch(() => null);
+      if (rawMeta) {
+        const meta = JSON.parse(rawMeta);
+        for (let i = 0; i < Number(meta.chunks || 0); i += 1) {
+          await kvDel(`svct-media:${id}:c${i}`).catch(() => {});
+        }
+      }
+      await kvDel(`svct-media:${id}:meta`).catch(() => {});
+      return;
+    }
+    for (const ext of ['json', 'bin']) {
+      const p = path.join(MEDIA_DIR, `${id}.${ext}`);
+      if (fs.existsSync(p)) fs.unlinkSync(p);
+    }
+  } catch { /* ignore cleanup errors */ }
+}
+
 /* Refresh from the shared store before every request in remote mode so
    writes made by other serverless instances are always visible. */
 async function refreshDb() {
@@ -295,11 +381,34 @@ function publicStudent(s) {
   return rest;
 }
 
-function withStudentName(problem) {
+function withStudentName(problem, viewer = 'student') {
   const s = db.students.find((x) => x.registrationNumber === problem.studentReg);
   const ageMs = Date.now() - new Date(problem.submittedAt).getTime();
+  const staffMediaExpired = ageMs >= HOURS_24_MS;
+  const mediaPurged = Boolean(problem.mediaPurged) || ageMs >= HOURS_48_MS;
+  const forwardedToPrincipal =
+    Boolean(problem.escalatedAt) || (problem.status !== 'resolved' && ageMs >= HOURS_24_MS);
+
+  const rawEvidence = Array.isArray(problem.evidence) ? problem.evidence : [];
+  const visibleEvidence =
+    mediaPurged || (viewer === 'staff' && staffMediaExpired)
+      ? []
+      : rawEvidence.map((ev) => ({
+          ...ev,
+          url: `/api/media/${encodeURIComponent(ev.id)}?viewer=${encodeURIComponent(viewer)}`,
+          viewUrl: `/api/media/${encodeURIComponent(ev.id)}/view?viewer=${encodeURIComponent(viewer)}`,
+        }));
+
   return {
     ...problem,
+    location: problem.location || '',
+    evidence: visibleEvidence,
+    evidenceCount: visibleEvidence.length,
+    totalEvidenceCount: rawEvidence.length,
+    staffMediaExpired,
+    mediaPurged,
+    escalatedToPrincipal: forwardedToPrincipal,
+    forwardedToPrincipal,
     studentName: s ? s.name : 'Unknown student',
     studentPhoto: s ? s.photoUrl : null,
     studentInitials: s ? s.photoInitials : '?',
@@ -309,9 +418,47 @@ function withStudentName(problem) {
     studentPhone: s ? s.phone : null,
     studentRoom: s ? s.roomNumber : null,
     studentHostel: s ? s.hostelName : null,
-    ageHours: Math.round(ageMs / 36e5),
-    forwardedToPrincipal: problem.status !== 'resolved' && ageMs > 24 * 36e5,
+    ageHours: Math.max(0, Math.round(ageMs / 36e5)),
   };
+}
+
+async function sweepProblemLifecycle() {
+  if (!db || !Array.isArray(db.problems)) return;
+  let changed = false;
+  const purgeIds = [];
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+
+  for (const p of db.problems) {
+    const ageMs = now - new Date(p.submittedAt).getTime();
+
+    if (ageMs >= HOURS_24_MS && p.status !== 'resolved' && !p.escalatedAt) {
+      p.escalatedAt = nowIso;
+      p.lastUpdate = nowIso;
+      p.updates = Array.isArray(p.updates) ? p.updates : [];
+      p.updates.push({
+        status: p.status,
+        message: 'Unresolved after 24 hours — escalated to Principal. Staff evidence removed.',
+        at: nowIso,
+      });
+      changed = true;
+    }
+
+    if (ageMs >= HOURS_48_MS && !p.mediaPurged) {
+      for (const ev of Array.isArray(p.evidence) ? p.evidence : []) {
+        if (ev && ev.id) purgeIds.push(ev.id);
+      }
+      p.evidence = [];
+      p.mediaPurged = true;
+      p.mediaPurgedAt = nowIso;
+      changed = true;
+    }
+  }
+
+  for (const id of purgeIds) {
+    await deleteMediaBlob(id);
+  }
+  if (changed) await saveDb();
 }
 
 function findStudent(reg) {
@@ -662,37 +809,185 @@ app.delete('/api/announcements/:id', h(async (req, res) => {
   res.json({ ok: true });
 }));
 
+/* ---------------------------------------------------- problem evidence */
+
+function resolveMediaAccess(id, viewer) {
+  const owner = db.problems.find(
+    (p) => Array.isArray(p.evidence) && p.evidence.some((e) => e && e.id === id),
+  );
+  if (!owner) return { owner: null, ageMs: 0 };
+  const ageMs = Date.now() - new Date(owner.submittedAt).getTime();
+  return { owner, ageMs };
+}
+
+app.post(
+  '/api/media/upload',
+  express.raw({ type: '*/*', limit: '22mb' }),
+  h(async (req, res) => {
+    const buffer = Buffer.isBuffer(req.body) ? req.body : null;
+    if (!buffer || buffer.length === 0) {
+      return res.status(400).json({ ok: false, error: 'Uploaded file is empty.' });
+    }
+    if (buffer.length > MAX_MEDIA_BYTES) {
+      return res.status(413).json({ ok: false, error: 'File exceeds the 20 MB limit.' });
+    }
+    const rawMime = String(req.headers['content-type'] || 'application/octet-stream').split(';')[0].trim().toLowerCase();
+    const kindHeader = String(req.headers['x-media-kind'] || '').toLowerCase();
+    const kind = kindHeader === 'video' || rawMime.startsWith('video/') ? 'video' : 'photo';
+    const rawName = String(req.headers['x-media-name'] || `${kind}-${Date.now()}`);
+    let name = rawName;
+    try {
+      name = decodeURIComponent(rawName);
+    } catch { /* keep raw */ }
+    name = name.slice(0, 120) || `${kind}-${Date.now()}`;
+    const mimeType =
+      rawMime && rawMime !== 'application/octet-stream'
+        ? rawMime
+        : kind === 'video'
+          ? 'video/mp4'
+          : 'image/jpeg';
+    const id = `med-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const meta = await saveMediaBlob({ id, kind, name, mimeType, buffer });
+    res.json({
+      ok: true,
+      media: {
+        ...meta,
+        url: `/api/media/${encodeURIComponent(id)}`,
+        viewUrl: `/api/media/${encodeURIComponent(id)}/view`,
+      },
+    });
+  }),
+);
+
+app.get('/api/media/:id', h(async (req, res) => {
+  await sweepProblemLifecycle();
+  const id = String(req.params.id || '');
+  const viewer = String(req.query.viewer || 'student');
+  const { owner, ageMs } = resolveMediaAccess(id, viewer);
+  if (owner && (owner.mediaPurged || ageMs >= HOURS_48_MS)) {
+    return res.status(410).json({ ok: false, error: 'Evidence automatically deleted after 48 hours.' });
+  }
+  if (owner && viewer === 'staff' && ageMs >= HOURS_24_MS) {
+    return res.status(403).json({
+      ok: false,
+      error: 'Evidence removed from staff view after 24 hours and escalated to Principal.',
+    });
+  }
+  const found = await loadMediaBlob(id);
+  if (!found) {
+    return res.status(404).json({ ok: false, error: 'Evidence not found or expired after 48 hours.' });
+  }
+  const { meta, buffer } = found;
+  const metaAge = meta.createdAt ? Date.now() - new Date(meta.createdAt).getTime() : 0;
+  if (metaAge >= HOURS_48_MS) {
+    await deleteMediaBlob(id);
+    return res.status(410).json({ ok: false, error: 'Evidence automatically deleted after 48 hours.' });
+  }
+  if (viewer === 'staff' && metaAge >= HOURS_24_MS) {
+    return res.status(403).json({
+      ok: false,
+      error: 'Evidence removed from staff view after 24 hours and escalated to Principal.',
+    });
+  }
+
+  const total = buffer.length;
+  const contentType = meta.mimeType || (meta.kind === 'video' ? 'video/mp4' : 'image/jpeg');
+  const range = req.headers.range;
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Cache-Control', 'no-store');
+  if (range) {
+    const match = /bytes=(\d+)-(\d*)/.exec(String(range));
+    const start = match ? Number(match[1]) : 0;
+    const end = match && match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+    if (start >= total || start > end) {
+      return res.status(416).set('Content-Range', `bytes */${total}`).end();
+    }
+    res.status(206);
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+    res.setHeader('Content-Length', String(end - start + 1));
+    res.setHeader('Content-Type', contentType);
+    return res.end(buffer.subarray(start, end + 1));
+  }
+  res.setHeader('Content-Length', String(total));
+  res.setHeader('Content-Type', contentType);
+  res.end(buffer);
+}));
+
+app.get('/api/media/:id/view', h(async (req, res) => {
+  await sweepProblemLifecycle();
+  const id = String(req.params.id || '');
+  const viewer = String(req.query.viewer || 'student');
+  const { owner, ageMs } = resolveMediaAccess(id, viewer);
+  if (owner && (owner.mediaPurged || ageMs >= HOURS_48_MS)) {
+    return res.status(410).send('<html><body style="font-family:sans-serif;padding:32px;background:#111;color:#fff"><h3>Evidence expired</h3><p>Photos and videos are automatically deleted after 48 hours.</p></body></html>');
+  }
+  if (owner && viewer === 'staff' && ageMs >= HOURS_24_MS) {
+    return res.status(403).send('<html><body style="font-family:sans-serif;padding:32px;background:#111;color:#fff"><h3>Escalated to Principal</h3><p>Staff access to problem evidence expires after 24 hours.</p></body></html>');
+  }
+  const found = await loadMediaBlob(id);
+  if (!found) {
+    return res.status(404).send('<html><body style="font-family:sans-serif;padding:32px;background:#111;color:#fff"><h3>Not found</h3><p>This media file has been deleted or expired.</p></body></html>');
+  }
+  const mediaSrc = `/api/media/${encodeURIComponent(id)}?viewer=${encodeURIComponent(viewer)}`;
+  const isVideo = found.meta.kind === 'video' || String(found.meta.mimeType || '').startsWith('video/');
+  const safeName = String(found.meta.name || 'Evidence').replace(/[<>&"]/g, '');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeName}</title></head><body style="margin:0;background:#0d0b16;color:#fff;font-family:system-ui,sans-serif;display:flex;flex-direction:column;min-height:100vh"><div style="padding:14px 16px;font-size:14px;background:#17132b;border-bottom:1px solid #2b244d">${safeName}</div><div style="flex:1;display:flex;align-items:center;justify-content:center;padding:12px">${isVideo ? `<video src="${mediaSrc}" controls autoplay playsinline style="max-width:100%;max-height:85vh;border-radius:10px;background:#000"></video>` : `<img src="${mediaSrc}" alt="${safeName}" style="max-width:100%;max-height:85vh;object-fit:contain;border-radius:10px" />`}</div></body></html>`);
+}));
+
 /* ------------------------------------------------------------ problems */
 
-app.get('/api/problems', (req, res) => {
-  let list = db.problems.map(withStudentName);
+app.get('/api/problems', h(async (req, res) => {
+  await sweepProblemLifecycle();
+  const viewer = String(req.query.viewer || (req.query.reg ? 'student' : 'admin'));
+  let list = db.problems.map((p) => withStudentName(p, viewer));
   if (req.query.reg) list = list.filter((p) => p.studentReg === String(req.query.reg));
   list.sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
   res.json({ ok: true, problems: list });
-});
+}));
 
-app.get('/api/problems/:id', (req, res) => {
+app.get('/api/problems/:id', h(async (req, res) => {
+  await sweepProblemLifecycle();
+  const viewer = String(req.query.viewer || 'student');
   const p = db.problems.find((x) => x.id === req.params.id || x.reference === req.params.id);
   if (!p) return res.status(404).json({ ok: false, error: 'Problem not found.' });
-  res.json({ ok: true, problem: withStudentName(p) });
-});
+  res.json({ ok: true, problem: withStudentName(p, viewer) });
+}));
 
 app.post('/api/problems', h(async (req, res) => {
-  const { registrationNumber, category, description, location } = req.body || {};
+  const { registrationNumber, category, description, location, evidence } = req.body || {};
   const s = findStudent(registrationNumber);
   if (!s) return res.status(404).json({ ok: false, error: 'Student not found.' });
+  const cleanCategory = String(category || '').trim().slice(0, 120);
+  if (!cleanCategory) {
+    return res.status(400).json({ ok: false, error: 'Please enter the problem topic.' });
+  }
   if (!description || String(description).trim().length < 8) {
     return res.status(400).json({ ok: false, error: 'Please describe the problem in at least a few words.' });
   }
+  const cleanEvidence = Array.isArray(evidence)
+    ? evidence
+        .slice(0, 4)
+        .filter((ev) => ev && typeof ev.id === 'string' && ev.id.trim())
+        .map((ev) => ({
+          id: String(ev.id).trim().slice(0, 80),
+          kind: ev.kind === 'video' ? 'video' : 'photo',
+          name: String(ev.name || 'attachment').slice(0, 120),
+          mimeType: String(ev.mimeType || (ev.kind === 'video' ? 'video/mp4' : 'image/jpeg')).slice(0, 80),
+          sizeBytes: Number(ev.sizeBytes || 0),
+          uploadedAt: new Date().toISOString(),
+        }))
+    : [];
   db.counters.problem += 1;
   const nowIso = new Date().toISOString();
   const problem = {
     id: `p-${Date.now()}`,
     reference: `CMP-${2044 + db.counters.problem}`,
     studentReg: s.registrationNumber,
-    category: category || 'other',
-    description: String(description).slice(0, 800),
-    location: location || 'Main Mess',
+    category: cleanCategory,
+    description: String(description).trim().slice(0, 800),
+    location: location ? String(location).trim().slice(0, 120) : '',
+    evidence: cleanEvidence,
     status: 'submitted',
     submittedAt: nowIso,
     lastUpdate: nowIso,
@@ -700,10 +995,11 @@ app.post('/api/problems', h(async (req, res) => {
   };
   db.problems.unshift(problem);
   await saveDb();
-  res.json({ ok: true, problem: withStudentName(problem) });
+  res.json({ ok: true, problem: withStudentName(problem, 'student') });
 }));
 
 app.patch('/api/problems/:id', h(async (req, res) => {
+  await sweepProblemLifecycle();
   const p = db.problems.find((x) => x.id === req.params.id || x.reference === req.params.id);
   if (!p) return res.status(404).json({ ok: false, error: 'Problem not found.' });
   const { status, message } = req.body || {};
@@ -719,7 +1015,7 @@ app.patch('/api/problems/:id', h(async (req, res) => {
   p.updates.push({ status: p.status, message: updMessage, at });
   await saveDb();
   await logEvent('problem', `Complaint ${p.reference} · ${String(p.status).replace('_', ' ')}`, updMessage);
-  res.json({ ok: true, problem: withStudentName(p) });
+  res.json({ ok: true, problem: withStudentName(p, String(req.query.viewer || 'admin')) });
 }));
 
 /* --------------------------------------------------------- meal marks */
@@ -758,7 +1054,8 @@ app.get('/api/marks', (req, res) => {
   res.json({ ok: true, date, marks: list });
 });
 
-app.get('/api/stats', (req, res) => {
+app.get('/api/stats', h(async (req, res) => {
+  await sweepProblemLifecycle();
   const date = req.query.date || todayISO();
   const todays = db.marks.filter((m) => m.date === date);
   const byMeal = {};
@@ -775,9 +1072,10 @@ app.get('/api/stats', (req, res) => {
     dayScholarMeals: todays.length - hostler,
     byMeal,
     students: db.students.length,
+    totalProblems: db.problems.length,
     openProblems: db.problems.filter((p) => p.status !== 'resolved').length,
   });
-});
+}));
 
 /* --------------------------------------------------------------- misc */
 
