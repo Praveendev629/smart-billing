@@ -127,7 +127,10 @@ function seed() {
     settings: { saturdayWorking: false },
     events: [],
     pushTokens: [],
-    counters: { problem: 0, mark: 3 },
+    attendanceBytes: {},
+    attendanceToday: { date: todayISO(), timestamps: {} },
+    leavePasses: [],
+    counters: { problem: 0, mark: 3, leave: 0 },
     fakeProblemsCleared: true,
     pinsStabilized: true,
     updatedAt: new Date().toISOString(),
@@ -206,6 +209,22 @@ function migrate(db) {
     db.problems = db.problems.filter((p) => !fakeIds.has(p.id));
     if (db.problems.length !== before) changed = true;
     db.fakeProblemsCleared = true;
+    changed = true;
+  }
+  if (!db.attendanceBytes || typeof db.attendanceBytes !== 'object') {
+    db.attendanceBytes = {};
+    changed = true;
+  }
+  if (!db.attendanceToday || typeof db.attendanceToday !== 'object') {
+    db.attendanceToday = { date: todayISO(), timestamps: {} };
+    changed = true;
+  }
+  if (!Array.isArray(db.leavePasses)) {
+    db.leavePasses = [];
+    changed = true;
+  }
+  if (!db.counters || typeof db.counters.leave !== 'number') {
+    db.counters = { problem: 0, mark: 0, ...(db.counters || {}), leave: 0 };
     changed = true;
   }
 
@@ -1094,10 +1113,12 @@ app.get('/api/stats', h(async (req, res) => {
     const s = findStudent(m.studentReg);
     return s && s.category === 'hostel';
   }).length;
+  const uniqueRegs = new Set(todays.map((m) => m.studentReg));
   res.json({
     ok: true,
     date,
     totalMeals: todays.length,
+    uniqueStudentsAte: uniqueRegs.size,
     hostlerMeals: hostler,
     dayScholarMeals: todays.length - hostler,
     byMeal,
@@ -1105,6 +1126,393 @@ app.get('/api/stats', h(async (req, res) => {
     totalProblems: db.problems.length,
     openProblems: db.problems.filter((p) => p.status !== 'resolved').length,
   });
+}));
+
+/* ------------------------------------------- hostel attendance & leave */
+
+// 2 bits per day * 366 days = 732 bits = 92 bytes per student per full year.
+const ATT_YEAR_BYTES = 92;
+const ATT_CODE_TO_STATUS = ['unanswered', 'present', 'absent', 'on_leave'];
+const ATT_STATUS_TO_CODE = { unanswered: 0, present: 1, absent: 2, on_leave: 3 };
+
+const HOSTEL_BLOCKS = [
+  { block: 'Block F · Hostel', prefix: 'F', rooms: Array.from({ length: 10 }, (_, i) => `F-${101 + i}`) },
+  { block: 'Block G · Hostel', prefix: 'G', rooms: Array.from({ length: 10 }, (_, i) => `G-${101 + i}`) },
+];
+
+function parseDateParts(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || todayISO()));
+  if (!m) return parseDateParts(todayISO());
+  return { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) };
+}
+
+function dayOfYearIndex(dateStr) {
+  const { year, month, day } = parseDateParts(dateStr);
+  const start = Date.UTC(year, 0, 1);
+  const target = Date.UTC(year, month - 1, day);
+  return Math.max(0, Math.min(365, Math.floor((target - start) / 86400000)));
+}
+
+function daysInYearCount(year) {
+  const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  return isLeap ? 366 : 365;
+}
+
+function readYearBuf(yearStr, reg) {
+  const b64 = db.attendanceBytes?.[yearStr]?.[reg];
+  if (typeof b64 === 'string' && b64.length > 0) {
+    const decoded = Buffer.from(b64, 'base64');
+    if (decoded.length >= ATT_YEAR_BYTES) return Buffer.from(decoded.subarray(0, ATT_YEAR_BYTES));
+    const padded = Buffer.alloc(ATT_YEAR_BYTES);
+    decoded.copy(padded);
+    return padded;
+  }
+  return Buffer.alloc(ATT_YEAR_BYTES);
+}
+
+function getAttendanceCode(yearStr, reg, dayIdx) {
+  const buf = readYearBuf(yearStr, reg);
+  const byteIdx = Math.floor(dayIdx / 4);
+  const shift = (dayIdx % 4) * 2;
+  return (buf[byteIdx] >> shift) & 0x03;
+}
+
+function setAttendanceCode(yearStr, reg, dayIdx, code) {
+  if (!db.attendanceBytes[yearStr]) db.attendanceBytes[yearStr] = {};
+  const buf = readYearBuf(yearStr, reg);
+  const byteIdx = Math.floor(dayIdx / 4);
+  const shift = (dayIdx % 4) * 2;
+  buf[byteIdx] = (buf[byteIdx] & ~(0x03 << shift)) | ((code & 0x03) << shift);
+  db.attendanceBytes[yearStr][reg] = buf.toString('base64');
+}
+
+function getYearSummary(yearStr, reg) {
+  const buf = readYearBuf(yearStr, reg);
+  const yearNum = Number(yearStr);
+  const nowParts = parseDateParts(todayISO());
+  const maxDayIdx =
+    yearNum === nowParts.year
+      ? dayOfYearIndex(todayISO())
+      : daysInYearCount(yearNum) - 1;
+  let present = 0;
+  let absent = 0;
+  let onLeave = 0;
+  let unanswered = 0;
+  for (let d = 0; d <= maxDayIdx; d += 1) {
+    const code = (buf[Math.floor(d / 4)] >> ((d % 4) * 2)) & 0x03;
+    if (code === 1) present += 1;
+    else if (code === 2) absent += 1;
+    else if (code === 3) onLeave += 1;
+    else unanswered += 1;
+  }
+  return {
+    year: yearStr,
+    present,
+    absent,
+    onLeave,
+    unanswered,
+    trackedDays: maxDayIdx + 1,
+    storageBytes: ATT_YEAR_BYTES,
+  };
+}
+
+function sweepLeavePasses() {
+  if (!Array.isArray(db.leavePasses)) return false;
+  const now = Date.now();
+  let changed = false;
+  for (const pass of db.leavePasses) {
+    if (pass.status === 'active' && now >= new Date(pass.returnAt).getTime()) {
+      pass.status = 'expired';
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function activeLeaveForStudent(reg) {
+  const now = Date.now();
+  return (
+    db.leavePasses.find(
+      (p) =>
+        p.studentReg === reg &&
+        p.status === 'active' &&
+        now < new Date(p.returnAt).getTime(),
+    ) || null
+  );
+}
+
+function ensureTodayTimestamps(dateStr) {
+  if (!db.attendanceToday || db.attendanceToday.date !== dateStr) {
+    db.attendanceToday = { date: dateStr, timestamps: {} };
+  }
+  return db.attendanceToday.timestamps;
+}
+
+function buildAttendanceSnapshot(dateStr = todayISO()) {
+  const yearStr = String(parseDateParts(dateStr).year);
+  const dayIdx = dayOfYearIndex(dateStr);
+  const tsMap = db.attendanceToday?.date === dateStr ? db.attendanceToday.timestamps : {};
+  const hostlers = db.students.filter((s) => s.category === 'hostel');
+
+  const students = hostlers.map((s) => {
+    const activeLeave = activeLeaveForStudent(s.registrationNumber);
+    let code = getAttendanceCode(yearStr, s.registrationNumber, dayIdx);
+    if (activeLeave && code === 0) code = 3;
+    const status = ATT_CODE_TO_STATUS[code] || 'unanswered';
+    return {
+      registrationNumber: s.registrationNumber,
+      name: s.name,
+      department: s.department,
+      year: s.year,
+      phone: s.phone || '',
+      parentName: s.parentName || '',
+      parentPhone: s.parentPhone || '',
+      mentorName: s.mentorName || '',
+      hostelName: s.hostelName || 'Main Hostel',
+      roomNumber: (s.roomNumber || 'Unassigned').toUpperCase(),
+      photoInitials: s.photoInitials,
+      photoUrl: s.photoUrl || null,
+      status,
+      markedAt: tsMap[s.registrationNumber] || null,
+      activeLeave,
+      yearSummary: getYearSummary(yearStr, s.registrationNumber),
+    };
+  });
+
+  const blockMap = new Map();
+  for (const b of HOSTEL_BLOCKS) {
+    const roomMap = new Map();
+    for (const r of b.rooms) {
+      roomMap.set(r.toUpperCase(), []);
+    }
+    blockMap.set(b.block, roomMap);
+  }
+
+  for (const st of students) {
+    const blockName = st.hostelName || 'Main Hostel';
+    if (!blockMap.has(blockName)) blockMap.set(blockName, new Map());
+    const rMap = blockMap.get(blockName);
+    const rNo = st.roomNumber || 'Unassigned';
+    if (!rMap.has(rNo)) rMap.set(rNo, []);
+    rMap.get(rNo).push(st);
+  }
+
+  const blocks = [];
+  for (const [blockName, rMap] of blockMap.entries()) {
+    const rooms = [...rMap.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([roomNumber, members]) => ({
+        block: blockName,
+        roomNumber,
+        memberCount: members.length,
+        presentCount: members.filter((m) => m.status === 'present').length,
+        absentCount: members.filter((m) => m.status === 'absent').length,
+        unansweredCount: members.filter((m) => m.status === 'unanswered').length,
+        leaveCount: members.filter((m) => m.status === 'on_leave').length,
+        members,
+      }));
+    blocks.push({ block: blockName, roomCount: rooms.length, rooms });
+  }
+
+  const counts = {
+    totalHostlers: students.length,
+    present: students.filter((s) => s.status === 'present').length,
+    absent: students.filter((s) => s.status === 'absent').length,
+    unanswered: students.filter((s) => s.status === 'unanswered').length,
+    onLeave: students.filter((s) => s.status === 'on_leave').length,
+  };
+
+  const absentOrUnanswered = students.filter(
+    (s) => s.status === 'absent' || s.status === 'unanswered',
+  );
+
+  const storageBytesTotal = students.length * ATT_YEAR_BYTES;
+
+  return {
+    date: dateStr,
+    year: yearStr,
+    counts,
+    storageBytesTotal,
+    bytesPerStudentYear: ATT_YEAR_BYTES,
+    blocks,
+    students,
+    absentOrUnanswered,
+  };
+}
+
+app.get('/api/attendance', h(async (req, res) => {
+  if (sweepLeavePasses()) await saveDb();
+  const dateStr = req.query.date ? String(req.query.date) : todayISO();
+  res.json({ ok: true, ...buildAttendanceSnapshot(dateStr) });
+}));
+
+app.get('/api/attendance/student/:reg', h(async (req, res) => {
+  if (sweepLeavePasses()) await saveDb();
+  const s = findStudent(req.params.reg);
+  if (!s) return res.status(404).json({ ok: false, error: 'Student not found.' });
+  const dateStr = req.query.date ? String(req.query.date) : todayISO();
+  const yearStr = String(parseDateParts(dateStr).year);
+  const dayIdx = dayOfYearIndex(dateStr);
+  const activeLeave = activeLeaveForStudent(s.registrationNumber);
+  let code = getAttendanceCode(yearStr, s.registrationNumber, dayIdx);
+  if (activeLeave && code === 0) code = 3;
+  const tsMap = db.attendanceToday?.date === dateStr ? db.attendanceToday.timestamps : {};
+
+  // Decode last 14 days from compact 92-byte bitset
+  const recent = [];
+  for (let offset = 0; offset < 14; offset += 1) {
+    const d = new Date(`${dateStr}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - offset);
+    const iso = d.toISOString().slice(0, 10);
+    const yStr = iso.slice(0, 4);
+    const idx = dayOfYearIndex(iso);
+    const c = getAttendanceCode(yStr, s.registrationNumber, idx);
+    recent.push({ date: iso, status: ATT_CODE_TO_STATUS[c] || 'unanswered' });
+  }
+
+  res.json({
+    ok: true,
+    date: dateStr,
+    registrationNumber: s.registrationNumber,
+    category: s.category,
+    hostelName: s.hostelName || null,
+    roomNumber: s.roomNumber || null,
+    status: ATT_CODE_TO_STATUS[code] || 'unanswered',
+    markedAt: tsMap[s.registrationNumber] || null,
+    activeLeave,
+    yearSummary: getYearSummary(yearStr, s.registrationNumber),
+    recent,
+  });
+}));
+
+app.post('/api/attendance/mark', h(async (req, res) => {
+  const { registrationNumber, status, date, by } = req.body || {};
+  const s = findStudent(registrationNumber);
+  if (!s) return res.status(404).json({ ok: false, error: 'Student not found.' });
+  if (s.category !== 'hostel') {
+    return res.status(400).json({ ok: false, error: 'Attendance applies to hostel students only.' });
+  }
+  const cleanStatus = String(status || '').trim();
+  if (!['present', 'absent', 'unanswered', 'on_leave'].includes(cleanStatus)) {
+    return res.status(400).json({ ok: false, error: 'Invalid attendance status.' });
+  }
+  const dateStr = date ? String(date) : todayISO();
+  const yearStr = String(parseDateParts(dateStr).year);
+  const dayIdx = dayOfYearIndex(dateStr);
+  setAttendanceCode(yearStr, s.registrationNumber, dayIdx, ATT_STATUS_TO_CODE[cleanStatus]);
+  const tsMap = ensureTodayTimestamps(dateStr);
+  const nowIso = new Date().toISOString();
+  if (cleanStatus === 'unanswered') delete tsMap[s.registrationNumber];
+  else tsMap[s.registrationNumber] = nowIso;
+  await saveDb();
+  res.json({
+    ok: true,
+    date: dateStr,
+    registrationNumber: s.registrationNumber,
+    status: cleanStatus,
+    markedAt: tsMap[s.registrationNumber] || null,
+    by: by || 'student',
+    yearSummary: getYearSummary(yearStr, s.registrationNumber),
+  });
+}));
+
+app.get('/api/attendance/year', h(async (req, res) => {
+  if (sweepLeavePasses()) await saveDb();
+  const yearStr = req.query.year ? String(req.query.year) : String(parseDateParts(todayISO()).year);
+  const hostlers = db.students.filter((s) => s.category === 'hostel');
+  const records = hostlers.map((s) => ({
+    registrationNumber: s.registrationNumber,
+    name: s.name,
+    hostelName: s.hostelName || 'Main Hostel',
+    roomNumber: (s.roomNumber || 'Unassigned').toUpperCase(),
+    phone: s.phone || '',
+    parentName: s.parentName || '',
+    parentPhone: s.parentPhone || '',
+    summary: getYearSummary(yearStr, s.registrationNumber),
+  }));
+  res.json({
+    ok: true,
+    year: yearStr,
+    bytesPerStudentYear: ATT_YEAR_BYTES,
+    totalBytes: records.length * ATT_YEAR_BYTES,
+    records,
+  });
+}));
+
+app.get('/api/leave-passes', h(async (req, res) => {
+  if (sweepLeavePasses()) await saveDb();
+  const reg = req.query.reg ? String(req.query.reg).trim() : null;
+  let list = [...db.leavePasses].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  if (reg) list = list.filter((p) => p.studentReg === reg);
+  const enriched = list.map((p) => {
+    const s = findStudent(p.studentReg);
+    return {
+      ...p,
+      studentName: s ? s.name : p.studentReg,
+      hostelName: s ? s.hostelName : null,
+      roomNumber: s ? s.roomNumber : null,
+      phone: s ? s.phone : null,
+    };
+  });
+  const activeLeave = reg ? enriched.find((p) => p.status === 'active') || null : null;
+  res.json({ ok: true, activeLeave, passes: enriched });
+}));
+
+app.post('/api/leave-passes', h(async (req, res) => {
+  if (sweepLeavePasses()) await saveDb();
+  const { registrationNumber, leaveAt, returnAt, reason } = req.body || {};
+  const s = findStudent(registrationNumber);
+  if (!s) return res.status(404).json({ ok: false, error: 'Student not found.' });
+  if (s.category !== 'hostel') {
+    return res.status(400).json({ ok: false, error: 'Leave tokens are for hostel students only.' });
+  }
+  const leaveMs = new Date(leaveAt || Date.now()).getTime();
+  const returnMs = new Date(returnAt || '').getTime();
+  if (!Number.isFinite(leaveMs) || !Number.isFinite(returnMs) || returnMs <= leaveMs) {
+    return res.status(400).json({ ok: false, error: 'Return date & time must be after leaving date & time.' });
+  }
+  for (const existing of db.leavePasses) {
+    if (existing.studentReg === s.registrationNumber && existing.status === 'active') {
+      existing.status = 'expired';
+    }
+  }
+  db.counters.leave = (db.counters.leave || 0) + 1;
+  const pass = {
+    id: `lv-${Date.now()}`,
+    token: `LV-${1000 + db.counters.leave}`,
+    studentReg: s.registrationNumber,
+    studentName: s.name,
+    hostelName: s.hostelName || 'Hostel',
+    roomNumber: s.roomNumber || '',
+    leaveAt: new Date(leaveMs).toISOString(),
+    returnAt: new Date(returnMs).toISOString(),
+    reason: String(reason || 'Hostel leave').trim().slice(0, 200),
+    status: 'active',
+    createdAt: new Date().toISOString(),
+    returnedAt: null,
+  };
+  db.leavePasses.unshift(pass);
+
+  // Mark overlapping dates in byte-packed attendance store as on_leave (code 3)
+  const startDay = new Date(leaveMs);
+  startDay.setUTCHours(0, 0, 0, 0);
+  const endDay = new Date(returnMs);
+  endDay.setUTCHours(0, 0, 0, 0);
+  for (let ms = startDay.getTime(); ms <= endDay.getTime() && ms <= startDay.getTime() + 60 * 86400000; ms += 86400000) {
+    const iso = new Date(ms).toISOString().slice(0, 10);
+    setAttendanceCode(iso.slice(0, 4), s.registrationNumber, dayOfYearIndex(iso), 3);
+  }
+  await saveDb();
+  res.json({ ok: true, pass });
+}));
+
+app.post('/api/leave-passes/:id/return', h(async (req, res) => {
+  const pass = db.leavePasses.find((p) => p.id === req.params.id || p.token === req.params.id);
+  if (!pass) return res.status(404).json({ ok: false, error: 'Leave ticket not found.' });
+  pass.status = 'returned';
+  pass.returnedAt = new Date().toISOString();
+  await saveDb();
+  res.json({ ok: true, pass });
 }));
 
 /* --------------------------------------------------------------- misc */
