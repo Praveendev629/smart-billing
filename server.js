@@ -188,13 +188,13 @@ async function kvGet(key) {
 }
 
 async function kvSet(key, value) {
-  const r = await fetch(`${KV_URL}/set/${key}`, {
+  const r = await fetch(`${KV_URL}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${KV_TOKEN}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(value),
+    body: JSON.stringify(['SET', key, value]),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || `KV SET failed (${r.status})`);
+  if (!r.ok || j.error) throw new Error(j.error || `KV SET failed (${r.status})`);
 }
 
 /* Refresh from the shared store before every request in remote mode so
@@ -203,14 +203,18 @@ async function refreshDb() {
   if (!REMOTE) return;
   const raw = await kvGet(DB_KEY);
   let parsed;
+  let dirty = false;
   if (raw) {
     try {
       parsed = JSON.parse(raw);
+      if (typeof parsed === 'string') {
+        parsed = JSON.parse(parsed);
+        dirty = true;
+      }
     } catch {
       parsed = null;
     }
   }
-  let dirty = false;
   if (!parsed || !parsed.students) {
     parsed = seed();
     dirty = true;
@@ -274,14 +278,24 @@ async function logEvent(type, title, body) {
 async function fanOutPush(ev) {
   const tokens = [...new Set(db.pushTokens.map((t) => (typeof t === 'string' ? t : t.token)).filter(Boolean))];
   if (!tokens.length) return;
-  const messages = tokens.map((to) => ({ to, sound: 'default', title: ev.title, body: ev.body || '', data: { type: ev.type, eventId: ev.id } }));
+  const messages = tokens.map((to) => ({
+    to,
+    sound: 'default',
+    channelId: 'svct-updates',
+    priority: 'high',
+    title: ev.title,
+    body: ev.body || '',
+    data: { type: ev.type, eventId: ev.id },
+  }));
   try {
-    await fetch('https://exp.host/--/api/v2/push/send', {
+    const r = await fetch('https://exp.host/--/api/v2/push/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(messages),
     });
-  } catch { /* offline / no network — event is still in /api/events */ }
+    const j = await r.json().catch(() => null);
+    if (!r.ok) console.error('Expo push failed:', r.status, JSON.stringify(j));
+  } catch (e) { console.error('Expo push error:', e.message); }
 }
 
 /* ------------------------------------------------------- health & auth */
@@ -298,7 +312,14 @@ app.use(async (_req, res, next) => {
 });
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'svct-backend', storage: REMOTE ? 'remote' : 'file', students: db.students.length, updatedAt: db.updatedAt });
+  res.json({
+    ok: true,
+    service: 'svct-backend',
+    storage: REMOTE ? 'remote' : 'file',
+    students: db.students.length,
+    pushTokens: db.pushTokens.length,
+    updatedAt: db.updatedAt,
+  });
 });
 
 app.post('/api/auth/verify', (req, res) => {
