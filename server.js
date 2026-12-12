@@ -681,7 +681,7 @@ app.put('/api/meals', h(async (req, res) => {
   const summary = keysForSummary
     .map((k) => {
       const m = db.meals[k];
-      return `${m.name}: ${fmt12(m.start)}–${fmt12(m.end)} (cutoff ${fmt12(m.cutoff)}, book ${fmt12(m.bookFrom)}–${fmt12(m.bookUntil)}${m.price ? `, ₹${m.price}` : ', Free'})`;
+      return `${m.name}: ${fmt12(m.start)}–${fmt12(m.end)} (cutoff ${fmt12(m.cutoff)}, book ${fmt12(m.bookFrom)}–${fmt12(m.bookUntil)}, ${m.price ? `Cost for Day Scholars: ₹${m.price} (Free for Hostlers)` : 'Free for all'})`;
     })
     .join(' · ');
   const title =
